@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>らくらく介護記録アシスタント</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap');
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #f4f6f0;
+        }
+        /* マイク録音中のアニメーションパルス */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .recording-active {
+            animation: pulse-ring 1.5s infinite;
+            background-color: #ef4444 !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header class="bg-emerald-600 text-white shadow-md py-4 px-6 sticky top-0 z-10">
+        <div class="max-w-4xl mx-auto flex justify-between items-center">
+            <div class="flex items-center space-x-3">
+                <div class="bg-white p-2 rounded-full text-emerald-600 shadow-inner">
+                    <i class="fa-solid fa-user-nurse text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg md:text-xl font-bold tracking-wider">らくらく介護記録アシスタント</h1>
+                    <p class="text-xs text-emerald-100 hidden md:block">音声入力からプロの介護記録をスピーディに作成</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <!-- 設定ボタン -->
+                <button id="settings-btn" class="bg-emerald-700 hover:bg-emerald-800 text-white p-2.5 rounded-full border border-emerald-500 transition shadow-sm" title="APIキー設定">
+                    <i class="fa-solid fa-gear text-base"></i>
+                </button>
+                <span class="text-xs bg-emerald-700 px-3 py-1.5 rounded-full border border-emerald-500 text-emerald-100 flex items-center gap-1">
+                    <i class="fa-solid fa-robot"></i> AI清書モード
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-grow max-w-4xl w-full mx-auto p-4 md:p-6 space-y-6">
+
+        <!-- アプリ概要・ガイド -->
+        <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start space-x-3 text-emerald-800 text-sm shadow-sm">
+            <i class="fa-solid fa-circle-info text-emerald-600 text-lg mt-0.5"></i>
+            <div>
+                <p class="font-bold mb-1">使い方ガイド</p>
+                <ol class="list-decimal list-inside space-y-1 text-emerald-700">
+                    <li><strong class="text-emerald-900">「音声入力を開始」</strong>を押し、介護現場で気づいたことやケア内容を話します。</li>
+                    <li>音声はリアルタイムでテキスト化されます（手動での修正・追記も可能です）。</li>
+                    <li>清書スタイル（日誌用、連絡帳用など）を選択し、<strong class="text-emerald-900">「AIでプロの記録に清書」</strong>を実行します。</li>
+                    <li>完成した文章を<strong class="text-emerald-900">「コピー」</strong>して、お使いの介護ソフトや連絡帳に貼り付けてください。</li>
+                </ol>
+                <p class="text-xs text-emerald-600 mt-2 font-medium">※うまく清書できない場合は、右上の <i class="fa-solid fa-gear"></i> ボタンからご自身のGemini APIキーを設定してください（無料で取得できます）。</p>
+            </div>
+        </div>
+
+        <!-- 音声入力セクション -->
+        <section class="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-4">
+            <div class="flex items-center justify-between border-b pb-3 border-gray-100">
+                <div class="flex items-center space-x-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <h2 class="text-md md:text-lg font-bold text-gray-800">1. 音声入力 / メモ書き込み</h2>
+                </div>
+                <div class="text-xs text-gray-400">
+                    文字数: <span id="input-char-count">0</span>字
+                </div>
+            </div>
+
+            <!-- 音声コントロールパネル -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <!-- 録音ボタン -->
+                <button id="record-btn" class="md:col-span-2 flex items-center justify-center space-x-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-4 px-6 rounded-xl transition duration-200 shadow-md focus:outline-none">
+                    <span class="relative flex h-5 w-5 items-center justify-center">
+                        <span id="record-ping" class="absolute inline-flex h-full w-full rounded-full bg-white opacity-75 animate-ping hidden"></span>
+                        <i id="record-icon" class="fa-solid fa-microphone text-lg relative"></i>
+                    </span>
+                    <span id="record-text">音声入力を開始する</span>
+                </button>
+
+                <!-- テキストクリアボタン -->
+                <button id="clear-input-btn" class="border border-gray-200 hover:border-red-200 hover:bg-red-50 text-gray-600 hover:text-red-600 font-medium py-3 px-4 rounded-xl transition duration-200 flex items-center justify-center space-x-2">
+                    <i class="fa-solid fa-trash-can"></i>
+                    <span>入力をリセット</span>
+                </button>
+            </div>
+
+            <!-- 音声認識結果・手動修正エリア -->
+            <div class="relative">
+                <textarea id="raw-text" class="w-full h-44 p-4 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition resize-none text-gray-700 placeholder-gray-400 leading-relaxed text-base" placeholder="ここに音声入力したテキスト、または直接キーボードでメモを入力してください。&#10;例：「午前10時、田中さん、水分補給。お茶を150mlしっかり飲まれた。むせ込みなし。機嫌良さそうにお話しされていた。」"></textarea>
+                
+                <!-- 音声認識中のリアルタイム進捗インジケーター -->
+                <div id="listening-indicator" class="absolute bottom-3 left-3 right-3 bg-emerald-50/90 border border-emerald-100 px-3 py-2 rounded-lg flex items-center space-x-2 text-emerald-700 text-xs shadow-sm hidden">
+                    <div class="flex space-x-1 items-center">
+                        <span class="w-1.5 h-1.5 bg-emerald-600 rounded-full animate-bounce" style="animation-delay: 0.1s"></span>
+                        <span class="w-1.5 h-1.5 bg-emerald-600 rounded-full animate-bounce" style="animation-delay: 0.2s"></span>
+                        <span class="w-1.5 h-1.5 bg-emerald-600 rounded-full animate-bounce" style="animation-delay: 0.3s"></span>
+                    </div>
+                    <span>声を聴き取っています...（話し終えると自動でテキストが追加されます）</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- AI清書設定セクション -->
+        <section class="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-4">
+            <div class="flex items-center space-x-2 border-b pb-3 border-gray-100">
+                <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                <h2 class="text-md md:text-lg font-bold text-gray-800">2. AI清書の設定</h2>
+            </div>
+
+            <!-- スタイル選択 -->
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">清書スタイルを選択：</label>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <label class="relative flex flex-col p-4 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-emerald-500 transition">
+                        <input type="radio" name="format-style" value="daily-report" class="sr-only" checked>
+                        <span class="text-sm font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+                            <i class="fa-solid fa-file-invoice text-emerald-500"></i> 日誌・ケース記録
+                        </span>
+                        <span class="text-xs text-gray-400">介護ソフトにそのまま貼れる、客観的・専門的な記述</span>
+                    </label>
+
+                    <label class="relative flex flex-col p-4 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-emerald-500 transition">
+                        <input type="radio" name="format-style" value="family-note" class="sr-only">
+                        <span class="text-sm font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+                            <i class="fa-solid fa-heart text-pink-500"></i> ご家族向け連絡
+                        </span>
+                        <span class="text-xs text-gray-400">丁寧で温かみがあり、専門用語をわかりやすく崩した表現</span>
+                    </label>
+
+                    <label class="relative flex flex-col p-4 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-emerald-500 transition">
+                        <input type="radio" name="format-style" value="handover" class="sr-only">
+                        <span class="text-sm font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+                            <i class="fa-solid fa-comments text-blue-500"></i> 申し送り・引継ぎ
+                        </span>
+                        <span class="text-xs text-gray-400">要点（バイタル・特記項目）を箇条書きで分かりやすく整理</span>
+                    </label>
+
+                    <label class="relative flex flex-col p-4 border border-gray-200 rounded-xl cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-emerald-500 transition">
+                        <input type="radio" name="format-style" value="incident" class="sr-only">
+                        <span class="text-sm font-bold text-gray-800 mb-1 flex items-center gap-1.5">
+                            <i class="fa-solid fa-triangle-exclamation text-amber-500"></i> ヒヤリハット報告
+                        </span>
+                        <span class="text-xs text-gray-400">状況、要因、即時対応、今後の対策を構造化して記載</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- カスタム指示・補足 -->
+            <div>
+                <label for="custom-instruction" class="block text-sm font-semibold text-gray-700 mb-1">追加の指示（任意）：</label>
+                <input type="text" id="custom-instruction" class="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm placeholder-gray-400" placeholder="例：「主語を『山田様』に統一する」「血圧高めなので注意を促す」など">
+            </div>
+
+            <!-- 清書実行ボタン -->
+            <button id="generate-btn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-4 px-6 rounded-xl transition duration-200 shadow-md flex items-center justify-center space-x-3 text-lg">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span>AIでプロの記録に清書する</span>
+            </button>
+        </section>
+
+        <!-- 清書結果セクション -->
+        <section class="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-4">
+            <div class="flex items-center justify-between border-b pb-3 border-gray-100">
+                <div class="flex items-center space-x-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                    <h2 class="text-md md:text-lg font-bold text-gray-800">3. 清書された介護記録</h2>
+                </div>
+                <div class="text-xs text-gray-400">
+                    文字数: <span id="output-char-count">0</span>字
+                </div>
+            </div>
+
+            <!-- ローディング表示 -->
+            <div id="loading-spinner" class="hidden flex flex-col items-center justify-center py-12 space-y-4">
+                <div class="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-emerald-500"></div>
+                <p class="text-sm text-gray-500 font-medium">AIが文章を整えています。少々お待ちください...</p>
+            </div>
+
+            <!-- エラー表示用トースト風コンポーネント -->
+            <div id="error-box" class="hidden bg-red-50 border border-red-200 text-red-800 p-4 rounded-xl text-sm flex items-start space-x-3">
+                <i class="fa-solid fa-triangle-exclamation text-red-500 text-lg mt-0.5"></i>
+                <div class="flex-grow">
+                    <p class="font-bold">エラーが発生しました</p>
+                    <p id="error-message" class="text-red-700 mt-1 font-mono text-xs bg-red-100/50 p-2 rounded border border-red-200 leading-relaxed">エラー原因の解析中...</p>
+                    <div class="mt-2.5 flex items-center space-x-2">
+                        <button id="retry-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold py-1.5 px-3 rounded text-xs transition">
+                            再試行する
+                        </button>
+                        <button id="error-settings-btn" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-1.5 px-3 rounded text-xs transition">
+                            APIキーを設定し直す
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 清書テキスト出力エリア -->
+            <div id="result-container" class="space-y-4">
+                <textarea id="output-text" class="w-full h-56 p-4 border border-gray-200 bg-gray-50 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition resize-none text-gray-800 leading-relaxed text-base" placeholder="AIで清書したプロ品質の文章がここに表示されます。表示された内容をそのまま編集することも可能です。" readonly></textarea>
+
+                <!-- コピー＆その他のコントロール -->
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <button id="copy-btn" class="flex-grow sm:flex-grow-2 flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-6 rounded-xl transition duration-200 shadow-md text-lg focus:outline-none">
+                        <i class="fa-regular fa-copy"></i>
+                        <span id="copy-btn-text">この文章をコピーする</span>
+                    </button>
+                    
+                    <button id="clear-output-btn" class="flex-grow sm:flex-grow-1 border border-gray-200 hover:border-gray-300 hover:bg-gray-50 text-gray-600 font-medium py-3 px-4 rounded-xl transition duration-200 flex items-center justify-center space-x-2">
+                        <i class="fa-solid fa-eraser"></i>
+                        <span>結果をクリア</span>
+                    </button>
+                </div>
+                
+                <!-- コピー成功トーストメッセージ -->
+                <div id="toast" class="bg-gray-800 text-white text-center py-2 px-4 rounded-lg text-sm shadow-md transition duration-300 transform translate-y-2 opacity-0 pointer-events-none flex items-center justify-center space-x-2 max-w-xs mx-auto">
+                    <i class="fa-solid fa-circle-check text-emerald-400"></i>
+                    <span>クリップボードにコピーしました！</span>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 設定モーダル (APIキー設定) -->
+    <div id="settings-modal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-2xl p-6 max-w-md w-full mx-4 space-y-4 shadow-xl">
+            <div class="flex justify-between items-center border-b pb-3 border-gray-100">
+                <h3 class="text-lg font-bold text-gray-800 flex items-center gap-2">
+                    <i class="fa-solid fa-gear text-emerald-600"></i> システム設定
+                </h3>
+                <button id="close-settings-btn" class="text-gray-400 hover:text-gray-600 focus:outline-none">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-3">
+                <p class="text-xs text-gray-500 leading-relaxed">
+                    本アプリのAI清書機能はGoogleのGemini APIを使用しています。お使いのブラウザ環境で動作しない場合は、ご自身のAPIキーを入力してください（キーはブラウザのローカル保存領域にのみ安全に記憶され、他社へ送信されません）。
+                </p>
+                <div>
+                    <label for="user-api-key" class="block text-sm font-semibold text-gray-700 mb-1">Gemini APIキー：</label>
+                    <input type="password" id="user-api-key" class="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 text-sm placeholder-gray-400" placeholder="AIzaSy...">
+                </div>
+                <div class="bg-emerald-50 border border-emerald-100 p-3 rounded-lg text-xs text-emerald-800 space-y-1">
+                    <p class="font-bold flex items-center gap-1">
+                        <i class="fa-solid fa-circle-info"></i> APIキーは無料で取得できます
+                    </p>
+                    <p>
+                        <a href="https://aistudio.google.com/" target="_blank" class="underline hover:text-emerald-950 font-bold">Google AI Studio <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i></a>
+                        にログインし、画面左上の「Get API Key」から取得したキーを貼り付けて保存してください。
+                    </p>
+                </div>
+            </div>
+            
+            <div class="flex gap-3 pt-2">
+                <button id="save-settings-btn" class="flex-grow bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl transition">
+                    設定を保存する
+                </button>
+                <button id="cancel-settings-btn" class="border border-gray-200 hover:bg-gray-50 text-gray-600 font-medium py-3 px-4 rounded-xl transition">
+                    キャンセル
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- フッター -->
+    <footer class="bg-gray-100 border-t border-gray-200 py-6 px-4 text-center text-xs text-gray-500 mt-auto">
+        <div class="max-w-4xl mx-auto space-y-2">
+            <p>※ 音声入力は、Google ChromeやSafari、Edgeなどの最新の主要ブラウザでご利用いただけます。</p>
+            <p>※ 入力された個人情報やプライベートなデータは適切にお取り扱いください。</p>
+            <p class="font-medium text-gray-600">&copy; らくらく介護記録アシスタント - All Rights Reserved.</p>
+        </div>
+    </footer>
+
+    <!-- JSロジック -->
+    <script>
+        // APIキーの設定（実行環境から提供されるキーを保持します。デフォルトは空）
+        const apiKey = "AQ.Ab8RN6JMFEGKJA83t4lTT0XA9xhjvGmPgqc39-qcBjRtdzyfEQ";
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'care-record-assistant';
+
+        // DOM要素の取得
+        const recordBtn = document.getElementById('record-btn');
+        const recordIcon = document.getElementById('record-icon');
+        const recordText = document.getElementById('record-text');
+        const recordPing = document.getElementById('record-ping');
+        
+        const rawTextArea = document.getElementById('raw-text');
+        const outputTextArea = document.getElementById('output-text');
+        const inputCharCount = document.getElementById('input-char-count');
+        const outputCharCount = document.getElementById('output-char-count');
+        
+        const clearInputBtn = document.getElementById('clear-input-btn');
+        const clearOutputBtn = document.getElementById('clear-output-btn');
+        const generateBtn = document.getElementById('generate-btn');
+        const copyBtn = document.getElementById('copy-btn');
+        const copyBtnText = document.getElementById('copy-btn-text');
+        
+        const listeningIndicator = document.getElementById('listening-indicator');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const errorBox = document.getElementById('error-box');
+        const errorMessage = document.getElementById('error-message');
+        const retryBtn = document.getElementById('retry-btn');
+        const errorSettingsBtn = document.getElementById('error-settings-btn');
+        const resultContainer = document.getElementById('result-container');
+        const toast = document.getElementById('toast');
+        const customInstruction = document.getElementById('custom-instruction');
+
+        // 設定モーダル関連要素
+        const settingsBtn = document.getElementById('settings-btn');
+        const settingsModal = document.getElementById('settings-modal');
+        const closeSettingsBtn = document.getElementById('close-settings-btn');
+        const cancelSettingsBtn = document.getElementById('cancel-settings-btn');
+        const saveSettingsBtn = document.getElementById('save-settings-btn');
+        const userApiKeyInput = document.getElementById('user-api-key');
+
+        // 実際に使用するAPIキーを取得するヘルパー関数
+        function getActiveApiKey() {
+            let key = "";
+            // 自動注入されたキーがあればそれを最優先
+            if (apiKey && apiKey.trim() !== "") {
+                key = apiKey.trim();
+            } else {
+                key = localStorage.getItem('user_gemini_api_key') || "";
+            }
+            
+            // APIキーの不要な記号、空白、全角文字、引用符を徹底的にクレンジングして無害化
+            return key.replace(/['"\s\r\n\t]/g, '').trim();
+        }
+
+        // モーダル開閉制御
+        settingsBtn.addEventListener('click', () => {
+            userApiKeyInput.value = localStorage.getItem('user_gemini_api_key') || "";
+            settingsModal.classList.remove('hidden');
+        });
+
+        const hideSettingsModal = () => settingsModal.classList.add('hidden');
+        closeSettingsBtn.addEventListener('click', hideSettingsModal);
+        cancelSettingsBtn.addEventListener('click', hideSettingsModal);
+        errorSettingsBtn.addEventListener('click', () => {
+            userApiKeyInput.value = localStorage.getItem('user_gemini_api_key') || "";
+            settingsModal.classList.remove('hidden');
+        });
+
+        // 設定保存
+        saveSettingsBtn.addEventListener('click', () => {
+            const val = userApiKeyInput.value.trim();
+            if (val) {
+                // 保存時にもクレンジングを実行
+                const cleanVal = val.replace(/['"\s\r\n\t]/g, '');
+                localStorage.setItem('user_gemini_api_key', cleanVal);
+                showCustomToast("APIキーを保存しました。これで清書機能が使えます！", "fa-solid fa-circle-check", "bg-emerald-600");
+            } else {
+                localStorage.removeItem('user_gemini_api_key');
+                showCustomToast("APIキーの設定をリセットしました。", "fa-solid fa-trash-can", "bg-gray-600");
+            }
+            hideSettingsModal();
+        });
+
+        // 音声認識（Web Speech API）の初期化
+        let recognition = null;
+        let isRecording = false;
+
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'ja-JP';
+
+            // 録音処理のリスナー定義
+            recognition.onstart = () => {
+                isRecording = true;
+                recordBtn.classList.add('recording-active');
+                recordPing.classList.remove('hidden');
+                recordIcon.className = 'fa-solid fa-microphone-slash text-lg';
+                recordText.innerText = '音声入力を一時停止する';
+                listeningIndicator.classList.remove('hidden');
+            };
+
+            recognition.onerror = (event) => {
+                console.error("音声認識エラー:", event.error);
+                if (event.error === 'not-allowed') {
+                    showCustomToast("マイクの使用許可が必要です。ブラウザの設定を確認してください。", "fa-solid fa-circle-exclamation", "bg-red-600");
+                }
+                stopRecording();
+            };
+
+            recognition.onend = () => {
+                stopRecording();
+            };
+
+            // 音声認識が完了した時の処理
+            let finalTranscript = '';
+            recognition.onresult = (event) => {
+                let interimTranscript = '';
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    if (event.results[i].isFinal) {
+                        finalTranscript += event.results[i][0].transcript;
+                    } else {
+                        interimTranscript += event.results[i][0].transcript;
+                    }
+                }
+                
+                // 現在の入力欄のテキストにリアルタイムで追加
+                const baseText = rawTextArea.value.trim();
+                if (finalTranscript) {
+                    // 重複を防ぐために音声認識開始時の内容に追加
+                    if (baseText) {
+                        rawTextArea.value = baseText + (baseText.endsWith('。') || baseText.endsWith('、') ? '' : '。') + finalTranscript;
+                    } else {
+                        rawTextArea.value = finalTranscript;
+                    }
+                    finalTranscript = ''; // 一旦空にする
+                    updateCharCount(rawTextArea, inputCharCount);
+                }
+            };
+        } else {
+            // Web Speech API 非対応ブラウザ
+            recordBtn.disabled = true;
+            recordBtn.className = "md:col-span-2 flex items-center justify-center space-x-3 bg-gray-300 text-gray-500 font-bold py-4 px-6 rounded-xl cursor-not-allowed shadow-none";
+            recordText.innerText = "このブラウザは音声入力非対応です";
+            recordIcon.className = "fa-solid fa-microphone-slash text-lg";
+        }
+
+        // 録音開始/停止のトグル
+        function toggleRecording() {
+            if (!recognition) return;
+            if (isRecording) {
+                recognition.stop();
+            } else {
+                try {
+                    recognition.start();
+                } catch (e) {
+                    console.error("音声認識起動エラー:", e);
+                }
+            }
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            recordBtn.classList.remove('recording-active');
+            recordPing.classList.add('hidden');
+            recordIcon.className = 'fa-solid fa-microphone text-lg';
+            recordText.innerText = '音声入力を開始する';
+            listeningIndicator.classList.add('hidden');
+        }
+
+        // 文字数カウンターの更新
+        function updateCharCount(textarea, counterElement) {
+            counterElement.innerText = textarea.value.length;
+        }
+
+        rawTextArea.addEventListener('input', () => updateCharCount(rawTextArea, inputCharCount));
+        outputTextArea.addEventListener('input', () => updateCharCount(outputTextArea, outputCharCount));
+
+        // テキストクリア処理
+        clearInputBtn.addEventListener('click', () => {
+            if (rawTextArea.value && !confirm("入力エリアをリセットします。よろしいですか？")) return;
+            rawTextArea.value = '';
+            updateCharCount(rawTextArea, inputCharCount);
+            showCustomToast("入力をリセットしました", "fa-solid fa-trash-can");
+        });
+
+        clearOutputBtn.addEventListener('click', () => {
+            outputTextArea.value = '';
+            outputTextArea.setAttribute('readonly', true);
+            updateCharCount(outputTextArea, outputCharCount);
+            showCustomToast("出力をクリアしました", "fa-solid fa-eraser");
+        });
+
+        // 録音ボタンクリックイベント
+        recordBtn.addEventListener('click', toggleRecording);
+
+        // 指数バックオフを用いたAPIコール
+        async function fetchWithRetry(url, options, maxRetries = 5) {
+            let delay = 1000;
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    
+                    // 成功時
+                    if (response.ok) {
+                        return await response.json();
+                    }
+
+                    // 失敗時はAPI側のエラーレスポンスの詳細をパースして投げる
+                    let errorMsg = `接続ステータス: ${response.status}`;
+                    try {
+                        const errorJson = await response.json();
+                        if (errorJson.error && errorJson.error.message) {
+                            errorMsg += `\n内容: ${errorJson.error.message}`;
+                        }
+                    } catch (e) {
+                        // JSONパースができなかった場合
+                    }
+
+                    // 特定の恒久的なエラー（APIキー間違いなど）はリトライせずに終了
+                    if (response.status === 400 || response.status === 403) {
+                        throw new Error(`【キー無効】APIキーが間違っているか未認証です。\n(${errorMsg})`);
+                    } else if (response.status === 429) {
+                        throw new Error(`【制限超過】無料枠の利用制限（1分間にアクセス多数）を超えました。\n少し時間をおいてから再度お試しください。`);
+                    } else {
+                        throw new Error(errorMsg);
+                    }
+
+                } catch (error) {
+                    // キーエラーや制限超過など、すぐに断定できるエラーはリトライしない
+                    if (error.message.includes("キー無効") || error.message.includes("制限超過")) {
+                        throw error;
+                    }
+                    if (i === maxRetries - 1) {
+                        throw error;
+                    }
+                }
+                await new Promise(resolve => setTimeout(resolve, delay));
+                delay *= 2; // 指数バックオフ 1s -> 2s -> 4s -> 8s -> 16s
+            }
+            throw new Error("指定回数再試行しましたがAPIへの接続に失敗しました。接続状態か、設定したAPIキーが正しいか確認してください。");
+        }
+
+        // AI清書の実行
+        async function generateCareRecord() {
+            const rawText = rawTextArea.value.trim();
+            if (!rawText) {
+                showCustomToast("先に音声入力するか、直接メモを入力してください。", "fa-solid fa-triangle-exclamation", "bg-amber-500");
+                return;
+            }
+
+            const currentKey = getActiveApiKey();
+            if (!currentKey) {
+                showCustomToast("APIキーが未設定です。右上の設定（歯車）ボタンから設定してください。", "fa-solid fa-key", "bg-amber-500");
+                // 設定モーダルを開く
+                settingsModal.classList.remove('hidden');
+                return;
+            }
+
+            // UIをローディング表示に
+            errorBox.classList.add('hidden');
+            loadingSpinner.classList.remove('hidden');
+            resultContainer.classList.add('hidden');
+            generateBtn.disabled = true;
+            generateBtn.classList.add('opacity-50', 'cursor-not-allowed');
+
+            // 選択された清書スタイル
+            const selectedStyle = document.querySelector('input[name="format-style"]:checked').value;
+            const extraInstruction = customInstruction.value.trim();
+
+            // スタイルごとのAI指示（システムプロンプト）
+            let systemPrompt = `あなたはプロフェッショナルな介護福祉士・介護マネージャーです。
+提供された「雑多な介護音声入力メモ」を整理し、専門的でふさわしい介護記録に整形・清書してください。
+
+【共通ルール】
+1. 「あのー」「えっと」などの不要語（フィラー）はすべて削除してください。
+2. 時間、数値（バイタル、水分量、排泄量など）、具体的な行動、利用者の状態、スタッフの対応を論理的・客観的に整理してください。
+3. 専門用語（「食事介助」「立位」「移乗」「傾眠」「入浴介助」など）を適切に使用してください。
+4. 自然な文章にしてください。事実に基づかない虚偽の情報の作成（ハルシネーション）は厳禁です。
+5. 出力は清書された記録本文のみとし、挨拶や「以下が清書結果です」のような余計な前置き・解説は一切含めないでください。`;
+
+            if (selectedStyle === 'daily-report') {
+                systemPrompt += `\n【スタイル個別ルール：日誌・ケース記録】
+・客観的事実に基づいた、第三者（他の介護スタッフ、ケアマネージャー、監査等）が読んでも的確に状況を把握できる文体。
+・「常体（〜である、〜した）」で、プロフェッショナルな表現を用いて作成してください。`;
+            } else if (selectedStyle === 'family-note') {
+                systemPrompt += `\n【スタイル個別ルール：ご家族向け連絡】
+・「敬体（〜です、〜ます）」を使用し、温かみ、寄り添う姿勢、安心感を伝えるトーンにしてください。
+・過度に難しい専門用語（「移乗」など）は、「車椅子への乗り移り」など誰にでも分かる表現に置き換えてください。
+・本本人楽しそうな様子やご機嫌、リハビリ等の意欲について、丁寧な言葉遣いで説明してください。`;
+            } else if (selectedStyle === 'handover') {
+                systemPrompt += `\n【スタイル個別ルール：申し送り・引継ぎ】
+・要点と時間経過がひと目でわかるよう、箇条書きを活用して超簡潔に記載してください。
+・【時間】【活動/出来事】【状態/留意点】【次のシフトへの依頼事項】のような見出しを使って構造化してください。`;
+            } else if (selectedStyle === 'incident') {
+                systemPrompt += `\n【スタイル個別ルール：ヒヤリハット報告】
+・以下の構成を必ず守り、事象、要因、即時対応、今後の対策を網羅的に構造化してください。
+【発生日時】（不明な場合は記載なし、または入力の通り）
+【発生状況・事象】
+【要因・原因分析】
+【即時対応・処置】
+【今後の再発防止策】`;
+            }
+
+            if (extraInstruction) {
+                systemPrompt += `\n【ユーザーからの追加指示】\n${extraInstruction}`;
+            }
+
+            // 一般的に広く利用されている安定版モデル gemini-2.5-flash に最適化
+            const apiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${currentKey}`;
+            const payload = {
+                contents: [{
+                    parts: [{ text: `以下のメモを指示に従って清書してください：\n\n${rawText}` }]
+                }],
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                }
+            };
+
+            try {
+                const data = await fetchWithRetry(apiEndpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (generatedText) {
+                    outputTextArea.value = generatedText.trim();
+                    outputTextArea.removeAttribute('readonly'); // ユーザーによる追記・修正を可能に
+                    updateCharCount(outputTextArea, outputCharCount);
+                    showCustomToast("清書が完了しました！内容を確認してコピーしてください。", "fa-solid fa-wand-magic-sparkles", "bg-emerald-600");
+                } else {
+                    throw new Error("AIからの応答データを解析できませんでした。");
+                }
+            } catch (error) {
+                console.error("Gemini APIエラー詳細:", error);
+                
+                // エラー情報を目立つように表示
+                errorMessage.innerHTML = `原因: ${error.message.replace(/\n/g, '<br>')}<br><br><span class="font-bold text-red-950">💡 解決のアドバイス:</span><br>APIキーが完全に正しいか、お持ちのキーの登録状態（Google Cloudの設定など）を今一度お確かめください。また、作成直後のキーは有効化まで2分ほどかかることがあります。`;
+                errorBox.classList.remove('hidden');
+            } finally {
+                loadingSpinner.classList.add('hidden');
+                resultContainer.classList.remove('hidden');
+                generateBtn.disabled = false;
+                generateBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        generateBtn.addEventListener('click', generateCareRecord);
+        retryBtn.addEventListener('click', generateCareRecord);
+
+        // クリップボードへのコピー機能（iframe環境対応）
+        function copyToClipboard() {
+            const textToCopy = outputTextArea.value.trim();
+            if (!textToCopy) {
+                showCustomToast("コピーする文章がありません。", "fa-solid fa-circle-exclamation", "bg-amber-500");
+                return;
+            }
+
+            // iframe制限に対応するため、従来の方法をフォールバックとして用意
+            outputTextArea.select();
+            outputTextArea.setSelectionRange(0, 99999); // モバイル対応
+
+            let copied = false;
+            try {
+                copied = document.execCommand('copy');
+            } catch (err) {
+                console.error('execCommand copy 失敗:', err);
+            }
+
+            if (!copied) {
+                // navigator.clipboard が使えるかどうかも試す
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(textToCopy)
+                        .then(() => {
+                            triggerCopySuccessUI();
+                        })
+                        .catch(err => {
+                            console.error('navigator.clipboard 失敗:', err);
+                            showCustomToast("コピーできませんでした。テキストを手動で選択してコピーしてください。", "fa-solid fa-circle-exclamation", "bg-red-600");
+                        });
+                    return;
+                }
+                showCustomToast("コピーに対応していません。手動でテキストを選択してください。", "fa-solid fa-circle-exclamation", "bg-red-600");
+            } else {
+                triggerCopySuccessUI();
+            }
+        }
+
+        function triggerCopySuccessUI() {
+            copyBtn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+            copyBtn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+            copyBtnText.innerText = "コピー完了しました！";
+            
+            showCustomToast("クリップボードにコピーしました！そのまま貼り付けられます。", "fa-solid fa-circle-check", "bg-emerald-600");
+
+            setTimeout(() => {
+                copyBtn.classList.remove('bg-blue-600', 'hover:bg-blue-700');
+                copyBtn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+                copyBtnText.innerText = "この文章をコピーする";
+            }, 3000);
+        }
+
+        copyBtn.addEventListener('click', copyToClipboard);
+
+        // 自由なメッセージ表示ができるカスタムトースト機能
+        function showCustomToast(message, iconClass = "fa-solid fa-info", bgClass = "bg-gray-800") {
+            // トーストの表示内容を更新
+            toast.className = `${bgClass} text-white text-center py-3 px-5 rounded-xl text-sm shadow-lg transition duration-300 transform translate-y-0 opacity-100 flex items-center justify-center space-x-2 max-w-sm mx-auto fixed bottom-5 left-1/2 -translate-x-1/2 z-50`;
+            toast.innerHTML = `<i class="${iconClass}"></i> <span>${message}</span>`;
+            
+            // 3秒後に非表示
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'pointer-events-none');
+                toast.classList.remove('translate-y-0');
+            }, 3500);
+        }
+
+    </script>
+</body>
+</html>
